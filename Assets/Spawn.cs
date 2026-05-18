@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -7,6 +7,8 @@ public class Spawn : MonoBehaviour
     public GameObject square;
     public int col = 10;
     public int row = 10;
+    public float stepDelay = 0.05f;   // 每步动画间隔（秒），设为 0 则瞬间完成
+    public bool allowDiagonal = true; // 是否允许对角线移动
 
     private Cell[,] grid;
     private Cell startCell;
@@ -18,14 +20,14 @@ public class Spawn : MonoBehaviour
 
         for (int x = 0; x < row; x++)
         {
-            for (int j = 0; j < col; j++)
+            for (int y = 0; y < col; y++)
             {
-                GameObject obj = Instantiate(square, new Vector3(j, -x, 0), Quaternion.identity);
-                obj.name = $"Cell ({x}, {j})";
+                GameObject obj = Instantiate(square, new Vector3(y, -x, 0), Quaternion.identity);
+                obj.name = $"Cell ({x}, {y})";
 
                 Cell cell = obj.GetComponent<Cell>();
-                cell.Init(x, j, this);
-                grid[x, j] = cell;
+                cell.Init(x, y, this);
+                grid[x, y] = cell;
             }
         }
     }
@@ -49,9 +51,7 @@ public class Spawn : MonoBehaviour
         }
 
         if (cell == startCell || cell == endCell)
-        {
             return;
-        }
 
         cell.isWall = !cell.isWall;
         cell.SetColor(cell.isWall ? Color.black : Color.white);
@@ -61,83 +61,90 @@ public class Spawn : MonoBehaviour
     {
         if (Input.GetKeyDown(KeyCode.Space))
         {
-            FindPath();
+            StopAllCoroutines();
+            StartCoroutine(FindPath());
         }
     }
 
-    public void FindPath()
+    private IEnumerator FindPath()
     {
-        List<Cell> openList = new List<Cell>(); //要进行检查的节点
-        HashSet<Cell> closedList = new HashSet<Cell>(); //检查过的节点
-        
-        ResetPathData();//重置
-        
-        openList.Add(startCell);
-        while (openList.Count > 0)
+        if (startCell == null || endCell == null)
         {
-            Cell currentCell = openList[0];
+            Debug.LogWarning("请先设置起点和终点！");
+            yield break;
+        }
 
-            for (int i = 1; i < openList.Count; i++)//从待检查的列表中找到fcost最小的格子 如果两个格子 fCost 一样，就选 hCost 更小的，因为它离终点更近
-            {
-                if (openList[i].fCost < currentCell.fCost ||
-                    openList[i].fCost == currentCell.fCost && openList[i].hCost < currentCell.hCost)
-                {
-                    currentCell = openList[i];
-                }
-            }
-            openList.Remove(currentCell);//检查完移除
-            closedList.Add(currentCell);//加入检查完队列
+        PriorityQueue<Cell> openQueue = new PriorityQueue<Cell>();
+        HashSet<Cell> closedSet = new HashSet<Cell>();
+
+        ResetPathData();
+
+        openQueue.Enqueue(startCell, startCell.fCost, startCell.hCost);
+
+        while (openQueue.Count > 0)
+        {
+            Cell currentCell = openQueue.Dequeue();
+
+            // 跳过重复入队的旧记录
+            if (closedSet.Contains(currentCell))
+                continue;
+
+            closedSet.Add(currentCell);
 
             if (currentCell != startCell && currentCell != endCell)
-            {
-                currentCell.SetColor(Color.gray);//置为灰色代表检查过了
-            }
-            
-            if (currentCell == endCell)//如果这个格子就是我要检查的格子 那么就结束
+                currentCell.SetColor(Color.gray);
+
+            if (currentCell == endCell)
             {
                 ShowPath();
-                return;
+                yield break;
             }
 
             foreach (Cell neighbor in GetNeighbours(currentCell))
             {
-                if (neighbor.isWall || closedList.Contains(neighbor))
-                {
+                if (neighbor.isWall || closedSet.Contains(neighbor))
                     continue;
-                }
-                int newCost = currentCell.gCost + GetDistance(currentCell, neighbor);
 
-                if (newCost < neighbor.gCost || !openList.Contains(neighbor))
+                int moveCost = (neighbor.row != currentCell.row && neighbor.col != currentCell.col) ? 14 : 10;
+                int newCost = currentCell.gCost + moveCost;
+
+                if (newCost < neighbor.gCost || !openQueue.Contains(neighbor))
                 {
                     neighbor.gCost = newCost;
                     neighbor.hCost = GetDistance(neighbor, endCell);
                     neighbor.parent = currentCell;
 
-                    if (!openList.Contains(neighbor))
-                    {
-                        openList.Add(neighbor);
+                    openQueue.Enqueue(neighbor, neighbor.fCost, neighbor.hCost);
 
-                        if (neighbor != startCell && neighbor != endCell)
-                        {
-                            neighbor.SetColor(Color.cyan);
-                        }
-                    }
+                    if (neighbor != startCell && neighbor != endCell)
+                        neighbor.SetColor(Color.cyan);
                 }
-            }   
+            }
+
+            if (stepDelay > 0)
+                yield return new WaitForSeconds(stepDelay);
         }
-        
-        
-        
+
+        Debug.LogWarning("找不到路径！");
     }
 
     public int GetDistance(Cell a, Cell b)
     {
-        int rowDistance = Mathf.Abs(a.row - b.row); //X距离
-        int colDistance = Mathf.Abs(a.col - b.col); //Y距离
-        return rowDistance + colDistance;
+        int rowDistance = System.Math.Abs(a.row - b.row);
+        int colDistance = System.Math.Abs(a.col - b.col);
+
+        if (allowDiagonal)
+        {
+            // 对角距离：先走对角线，再走直线
+            int diagonal = System.Math.Min(rowDistance, colDistance);
+            int straight = System.Math.Abs(rowDistance - colDistance);
+            return diagonal * 14 + straight * 10;
+        }
+
+        return (rowDistance + colDistance) * 10;
     }
 
-    public void ResetPathData()
+    private void ResetPathData()
     {
         for (int x = 0; x < row; x++)
         {
@@ -149,21 +156,13 @@ public class Spawn : MonoBehaviour
                 cell.parent = null;
 
                 if (cell == startCell)
-                {
                     cell.SetColor(Color.green);
-                }
                 else if (cell == endCell)
-                {
                     cell.SetColor(Color.red);
-                }
                 else if (cell.isWall)
-                {
                     cell.SetColor(Color.black);
-                }
                 else
-                {
                     cell.SetColor(Color.white);
-                }
             }
         }
 
@@ -171,15 +170,14 @@ public class Spawn : MonoBehaviour
         startCell.hCost = GetDistance(startCell, endCell);
     }
 
-    public List<Cell> GetNeighbours(Cell cell)
+    private List<Cell> GetNeighbours(Cell cell)
     {
-        List<Cell> neighbours = new List<Cell>(); //存储上下左右四个格子
-        int[,] directions =  //方向
+        List<Cell> neighbours = new List<Cell>();
+
+        // 四方向
+        int[,] directions =
         {
-            { -1, 0 },//上 当前格子行数-1 ，y不变
-            { 1, 0 },//下 当前格子行数+1 ，y不变
-            { 0, -1 },//左当前格子列-1 x不变
-            { 0, 1 }//当前格子列+1 x不变
+            { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 }
         };
 
         for (int i = 0; i < directions.GetLength(0); i++)
@@ -187,10 +185,32 @@ public class Spawn : MonoBehaviour
             int newRow = cell.row + directions[i, 0];
             int newCol = cell.col + directions[i, 1];
             if (newRow >= 0 && newRow < row && newCol >= 0 && newCol < col)
+                neighbours.Add(grid[newRow, newCol]);
+        }
+
+        // 对角线方向
+        if (allowDiagonal)
+        {
+            int[,] diagDirections =
             {
-                neighbours.Add(grid[newRow, newCol]);//加上下左右4个格子进去，超出地图范围的不加
+                { -1, -1 }, { -1, 1 }, { 1, -1 }, { 1, 1 }
+            };
+
+            for (int i = 0; i < diagDirections.GetLength(0); i++)
+            {
+                int newRow = cell.row + diagDirections[i, 0];
+                int newCol = cell.col + diagDirections[i, 1];
+                if (newRow >= 0 && newRow < row && newCol >= 0 && newCol < col)
+                {
+                    // 防止对角线穿墙：两个相邻的直线方向不能都是墙
+                    Cell neighborH = grid[cell.row, newCol];  // 水平邻居
+                    Cell neighborV = grid[newRow, cell.col];  // 垂直邻居
+                    if (!neighborH.isWall || !neighborV.isWall)
+                        neighbours.Add(grid[newRow, newCol]);
+                }
             }
         }
+
         return neighbours;
     }
 

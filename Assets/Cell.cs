@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 public class Cell : MonoBehaviour
 {
@@ -9,14 +9,14 @@ public class Cell : MonoBehaviour
     private SpriteRenderer spriteRenderer;
     private Spawn spawn;
     
-    public int gCost;//起点到目标点的距离
-    public int hCost;//目标点到终点的距离
-
-    public int fCost//起点到终点的距离
+    public int gCost; // 起点到当前格子的距离
+    public int hCost; // 当前格子到终点的估算距离
+    public int fCost  // 总代价 = gCost + hCost
     {
         get { return gCost + hCost; }
     }
-    public Cell parent;//从哪个格子走到当前格子
+    public Cell parent; // 从哪个格子走到当前格子
+
     private void Awake()
     {
         spriteRenderer = GetComponent<SpriteRenderer>();
